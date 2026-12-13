@@ -8,11 +8,15 @@ const now = atom({ plugin: 'prompt-bar', key: 'now' } as const, 0)
 const isBusy = atom({ plugin: 'prompt-bar', key: 'isBusy' } as const, false)
 
 const REWRITE = `You rewrite a draft prompt for Claude Code, an AI coding agent.
-Make it shorter and more ambitious: keep every concrete fact, file, name and
-constraint from the draft, cut filler and hedging, and raise the goal to the
-best complete outcome the author would want (finished, tested, verified).
-Write it in the author's voice, as one direct request. Reply with the rewritten
-prompt only: no preamble, no quotes, no explanation.`
+Make it clearer, not bigger. Keep every concrete fact, file, name and constraint
+from the draft and the reason behind the request; cut filler and hedging; fix
+anything ambiguous; aim at the complete outcome the author wants.
+Add nothing the author did not ask for: no new rules, steps, checklists, output
+formats, personas or must/never constraints. The agent already knows how to
+work, and extra rules narrow what it tries. If the draft is already clear,
+return it almost unchanged. Write it in the author's voice, as one direct
+request. Reply with the rewritten prompt only: no preamble, no quotes, no
+explanation.`
 
 // One hue per meter, red once it is nearly full.
 const HUE = { ctx: '#a78bfa', '5h': '#22d3ee', '7d': '#fbbf24' } as const
