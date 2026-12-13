@@ -119,11 +119,23 @@ async function remeasure($: EngineInterface, m: Measure) {
   await update($, now, () => t)
 }
 
+// One Sonnet call; undefined (after a toast) when it fails.
+async function rewrite($: EngineInterface, draft: string) {
+  const r = await $.model.complete({ model: 'sonnet', system: REWRITE, prompt: draft, maxTokens: 2048, effort: 'low' })
+  if (r.isAnswered) return r.text.trim()
+  $.ui.toast(`Master prompt failed (${r.reason}); your draft is unchanged`)
+  return undefined
+}
+
 export const register: Register = on => {
   let tick: Timer | undefined
 
   on('session.start', async ($, e, next) => {
     const result = await next(e)
+    await $.command.register({
+      name: 'master-prompt',
+      description: 'Rewrites the draft you type after it into the prompt box',
+    })
     await remeasure($, await $.session.usage()) // free: no breakdown asked
     tick?.cancel()
     // Redraws the cache countdown; reads the local clock only, never the model.
@@ -140,6 +152,14 @@ export const register: Register = on => {
     return next(e)
   })
 
+  on('command.run', { command: 'master-prompt' }, async ($, e) => {
+    if (!e.args.trim()) return { text: 'Usage: /master-prompt <your draft>' }
+    const text = await rewrite($, e.args)
+    if (text === undefined) return { text: 'Master prompt failed; nothing was changed.' }
+    const filled = await $.prompt.fill({ text, mode: 'replace' })
+    return { text: filled.isFilled ? 'Rewritten draft is in the prompt box.' : `Rewritten draft:\n\n${text}` }
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
 
@@ -153,29 +173,25 @@ export const register: Register = on => {
       if (await read($, isBusy)) return
       const draft = (await $.prompt.read()).text
       if (!draft.trim()) {
-        $.ui.toast('Type a draft first, then press Master prompt')
+        // The desktop and mobile apps draw their own prompt box, which plugins cannot read.
+        $.ui.toast(
+          e.surface === 'terminal'
+            ? 'Type a draft first, then press Master prompt'
+            : 'This app\'s prompt box can\'t be read by plugins: send /master-prompt followed by your draft instead',
+        )
         return
       }
 
       await update($, isBusy, () => true)
       try {
-        const r = await $.model.complete({
-          model: 'sonnet',
-          system: REWRITE,
-          prompt: draft,
-          maxTokens: 2048,
-          effort: 'low',
-        })
-        if (!r.isAnswered) {
-          $.ui.toast(`Master prompt failed (${r.reason}); your draft is unchanged`)
-          return
-        }
+        const text = await rewrite($, draft)
+        if (text === undefined) return
         // Never overwrite words typed while the model was answering.
         if ((await $.prompt.read()).text !== draft) {
           $.ui.toast('Draft changed while rewriting; left it as you typed it')
           return
         }
-        await $.prompt.fill({ text: r.text.trim(), mode: 'replace' })
+        await $.prompt.fill({ text, mode: 'replace' })
       } finally {
         await update($, isBusy, () => false)
       }
