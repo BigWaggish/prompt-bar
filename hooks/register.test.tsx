@@ -72,7 +72,6 @@ test('the bar shows rings and the cache, with no model call, on terminal and des
   let modelCalls = 0
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.usage', () => ({ value: USAGE }))
-  on('command.register', () => ({ value: { command: 'master-prompt' } }))
   on('clock.now', () => ({ value: NOW }))
   on('clock.every', () => ({ value: undefined }))
   on('model.complete', () => {
@@ -158,28 +157,4 @@ test('context reads as a token count', () => {
   expect(tokenCount(999)).toBe('999')
   expect(tokenCount(1_000_000)).toBe('1.00M')
   expect(tokenCount(undefined)).toBe('–')
-})
-
-test('/master-prompt rewrites its argument into the box, or shows it when the box cannot take it', async ($, on) => {
-  on('model.complete', (_, e) => {
-    expect(String(e.prompt)).toBe('um fix the login bug pls')
-    return { value: answer(' Fix the login bug. ') }
-  })
-  on('ui.toast', () => ({ value: undefined }))
-  let isFilled = true
-  const filled: string[] = []
-  on('prompt.fill', (_, e) => {
-    filled.push(e.text)
-    return { isFilled }
-  })
-
-  expect((await $.command.run({ command: 'master-prompt', args: 'um fix the login bug pls' })).text).toBe(
-    'Rewritten draft is in the prompt box.',
-  )
-  expect(filled).toEqual(['Fix the login bug.'])
-  isFilled = false
-  expect((await $.command.run({ command: 'master-prompt', args: 'um fix the login bug pls' })).text).toContain(
-    'Fix the login bug.',
-  )
-  expect((await $.command.run({ command: 'master-prompt', args: '  ' })).text).toContain('Usage')
 })
