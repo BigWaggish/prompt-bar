@@ -6,6 +6,8 @@ import type { Figures } from '../types'
 const figures = atom({ plugin: 'prompt-bar', key: 'figures' } as const, null)
 const now = atom({ plugin: 'prompt-bar', key: 'now' } as const, 0)
 const isBusy = atom({ plugin: 'prompt-bar', key: 'isBusy' } as const, false)
+// The draft typed in the bar's own field, for apps whose prompt box plugins can't read.
+const fieldDraft = atom({ plugin: 'prompt-bar', key: 'draft' } as const, '')
 
 const REWRITE = `You rewrite a draft prompt for Claude Code, an AI coding agent.
 Make it clearer, not bigger. Keep every concrete fact, file, name and constraint
@@ -132,10 +134,6 @@ export const register: Register = on => {
 
   on('session.start', async ($, e, next) => {
     const result = await next(e)
-    await $.command.register({
-      name: 'master-prompt',
-      description: 'Rewrites the draft you type after it into the prompt box',
-    })
     await remeasure($, await $.session.usage()) // free: no breakdown asked
     tick?.cancel()
     // Redraws the cache countdown; reads the local clock only, never the model.
@@ -152,32 +150,28 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('command.run', { command: 'master-prompt' }, async ($, e) => {
-    if (!e.args.trim()) return { text: 'Usage: /master-prompt <your draft>' }
-    const text = await rewrite($, e.args)
-    if (text === undefined) return { text: 'Master prompt failed; nothing was changed.' }
-    const filled = await $.prompt.fill({ text, mode: 'replace' })
-    return { text: filled.isFilled ? 'Rewritten draft is in the prompt box.' : `Rewritten draft:\n\n${text}` }
-  })
-
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
 
     const els = $.ui.resolve(e)
-    const { Box, Text, Button } = els
+    const { Box, Text, Button, Input } = els
     const f = await read($, figures)
     const at = await read($, now)
     const busy = await read($, isBusy)
+    const field = await read($, fieldDraft)
 
     const masterPrompt = async () => {
       if (await read($, isBusy)) return
-      const draft = (await $.prompt.read()).text
+      // The desktop and mobile apps draw their own prompt box, which reads as empty here:
+      // there the draft comes from the bar's field instead.
+      const typed = (await $.prompt.read()).text
+      const isFromField = !typed.trim()
+      const draft = isFromField ? await read($, fieldDraft) : typed
       if (!draft.trim()) {
-        // The desktop and mobile apps draw their own prompt box, which plugins cannot read.
         $.ui.toast(
           e.surface === 'terminal'
             ? 'Type a draft first, then press Master prompt'
-            : 'This app\'s prompt box can\'t be read by plugins: send /master-prompt followed by your draft instead',
+            : 'Type your draft in the field next to Master prompt, then press it',
         )
         return
       }
@@ -187,11 +181,13 @@ export const register: Register = on => {
         const text = await rewrite($, draft)
         if (text === undefined) return
         // Never overwrite words typed while the model was answering.
-        if ((await $.prompt.read()).text !== draft) {
+        const current = isFromField ? await read($, fieldDraft) : (await $.prompt.read()).text
+        if (current !== draft) {
           $.ui.toast('Draft changed while rewriting; left it as you typed it')
           return
         }
-        await $.prompt.fill({ text, mode: 'replace' })
+        const filled = await $.prompt.fill({ text, mode: 'replace' })
+        if (isFromField && filled.isFilled) await update($, fieldDraft, () => '')
       } finally {
         await update($, isBusy, () => false)
       }
@@ -265,7 +261,18 @@ export const register: Register = on => {
               {cache}
             </Text>
           </Box>
-          <Box flexGrow={1} />
+          <Box flexGrow={1}>
+            {e.surface === 'terminal' ? null : (
+              <Input
+                key="master-draft"
+                placeholder="Draft for Master prompt…"
+                value={field}
+                submitLabel="rewrite"
+                onInput={v => void update($, fieldDraft, () => v)}
+                onSubmit={() => void masterPrompt()}
+              />
+            )}
+          </Box>
           {button}
         </Box>
       )
