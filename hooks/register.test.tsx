@@ -72,6 +72,7 @@ test('the bar shows rings and the cache, with no model call, on terminal and des
   let modelCalls = 0
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.usage', () => ({ value: USAGE }))
+  on('command.register', () => ({ value: { command: 'master-prompt' } }))
   on('clock.now', () => ({ value: NOW }))
   on('clock.every', () => ({ value: undefined }))
   on('model.complete', () => {
@@ -159,27 +160,26 @@ test('context reads as a token count', () => {
   expect(tokenCount(undefined)).toBe('–')
 })
 
-
-test('in the apps, the draft typed in the bar field is rewritten into the prompt box', async ($, on) => {
-  const filled: string[] = []
-  on('prompt.read', () => ({ value: { text: '', cursor: 0 } })) // the app's own box reads as empty
+test('/master-prompt rewrites its argument into the box, or shows it when the box cannot take it', async ($, on) => {
   on('model.complete', (_, e) => {
     expect(String(e.prompt)).toBe('um fix the login bug pls')
     return { value: answer(' Fix the login bug. ') }
   })
+  on('ui.toast', () => ({ value: undefined }))
+  let isFilled = true
+  const filled: string[] = []
   on('prompt.fill', (_, e) => {
     filled.push(e.text)
-    return { isFilled: true }
+    return { isFilled }
   })
 
-  const ui = await $.ui.mount({ ...BAR, surface: 'desktop' })
-  await ui.input({ key: 'master-draft', text: 'um fix the login bug pls', kind: 'change' })
-  await ui.press({ key: 'master-prompt' })
+  expect((await $.command.run({ command: 'master-prompt', args: 'um fix the login bug pls' })).text).toBe(
+    'Rewritten draft is in the prompt box.',
+  )
   expect(filled).toEqual(['Fix the login bug.'])
-  expect((await ui.find({ type: 'Input', key: 'master-draft' }))?.props.value).toBe('')
-  await ui.unmount()
-
-  const term = await $.ui.mount({ ...BAR, surface: 'terminal' })
-  expect(await term.find({ type: 'Input', key: 'master-draft' })).toBeUndefined()
-  await term.unmount()
+  isFilled = false
+  expect((await $.command.run({ command: 'master-prompt', args: 'um fix the login bug pls' })).text).toContain(
+    'Fix the login bug.',
+  )
+  expect((await $.command.run({ command: 'master-prompt', args: '  ' })).text).toContain('Usage')
 })

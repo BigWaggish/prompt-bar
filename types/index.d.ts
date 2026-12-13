@@ -12,6 +12,6 @@ export type Figures = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'prompt-bar': { figures: Figures | null; now: number; isBusy: boolean; draft: string }
+    'prompt-bar': { figures: Figures | null; now: number; isBusy: boolean }
   }
 }
